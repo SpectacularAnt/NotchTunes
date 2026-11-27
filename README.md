@@ -173,14 +173,21 @@ lands in.
 
 ## What it does and doesn't cover
 
-It reads **Music.app** and **Spotify** (if you install it). It asks those apps
-directly, which is the approach that still works — macOS now blocks the private
-framework the system's own Now Playing widget uses.
+It reads **Music.app** and **Spotify** (if you install it) by asking those apps
+directly. **Podcasts** and **Books** come through macOS's own Now Playing
+service, and so can **any other app** — a browser playing YouTube, a video
+player — if you turn on *Show other apps that are playing* in Settings. It's
+off unless you turn it on.
 
-### Podcasts
+**Which one shows.** Something playing beats something paused, and Music and
+Spotify always beat anything from Now Playing: with Music and a YouTube video
+both playing, the notch shows Music. With everything paused, it keeps
+whichever played **last**.
 
-Podcasts has no scripting at all — no way in like Music's and Spotify's — so it
-comes through **macOS's own Now Playing service** instead, the one Control
+### Podcasts, Books and other apps
+
+Podcasts and Books have no scripting at all — no way in like Music's and
+Spotify's — so they come through **macOS's own Now Playing service** instead, the one Control
 Center uses. That service has been closed to outside apps since macOS 15.4, but
 it still answers Apple's own programs, and `/usr/bin/perl` is one of them that
 will load a library it's handed. So NotchTunes runs perl with a small helper
@@ -188,18 +195,31 @@ will load a library it's handed. So NotchTunes runs perl with a small helper
 listens to the service and reports every change as a line of JSON. Nothing is
 polled: the helper waits, and speaks when something changes.
 
-- Title, show, artwork, play/pause, the scrubber and seeking all work.
-- The skip buttons become **back 15 seconds** and **forward 30**, as Apple's
-  podcast player has them.
-- The volume bar sets the **Mac's** volume, since Podcasts' own can't be reached.
-- Repeat and AirPlay are dimmed: Podcasts has neither to offer from outside.
-- The moving bars follow the audio like any other app.
+- Title, artwork, play/pause, the scrubber and seeking all work — whatever
+  the app chooses to report. For a podcast that's the episode and show; for
+  an audiobook, whatever Books puts there (usually the chapter and author);
+  for YouTube, the video and channel.
+- The skip buttons follow each app's own player: Podcasts goes **back 15
+  seconds** and **forward 30**, Books **15 each way**. Anything else gets
+  the usual previous and next, which the app treats as it likes (YouTube
+  goes to the next video).
+- The volume bar sets the **Mac's** volume, since these apps' own can't be
+  reached.
+- Repeat and AirPlay are dimmed: there's no way to switch them from outside.
+- The moving bars follow the audio like any other app. For Safari that means
+  listening to WebKit's helpers, which is where a web page's sound comes from
+  — so other WebKit apps playing at the same moment can move them too.
+- Times over an hour show as `1:02:33`, for long chapters and videos.
 
 **This can break with a macOS update** — it relies on Apple leaving that door
-open. If it does, Podcasts simply stops appearing; Music and Spotify don't go
-through it at all. `Sources/SystemNowPlaying.swift` and the helper are the
-places to look. Only Podcasts is taken from it, though it can see any app, so
-adding another (a browser, say) is one line in `SystemNowPlaying.bundleIDs`.
+open. If it does, Podcasts, Books and other apps simply stop appearing; Music
+and Spotify don't go through it at all. `Sources/SystemNowPlaying.swift` and
+the helper are the places to look. Apps always shown from it are listed in
+`SystemNowPlaying.namedApps`; Music and Spotify are kept out of it by
+`SystemNowPlaying.connectedDirectly`.
+
+The service only ever reports **one** app — the one it thinks is playing — so
+a paused YouTube tab can be replaced there by whatever played after it.
 
 ### Spotify
 
@@ -224,7 +244,7 @@ scrubber ever look wildly wrong with Spotify, that's the first place to look.
 Things to know:
 
 - Audio playing in a **browser tab** (YouTube, Apple Music on the web,
-  SoundCloud) won't show up, because there's no app to ask.
+  SoundCloud) shows only with *Show other apps that are playing* turned on.
 - In a **full-screen** app the bar hides itself completely, and comes back when
   you leave. See below for how.
 - **While the panel is open it catches clicks** across its whole area, so clicks
@@ -298,7 +318,7 @@ shows other windows behind the notch.
 | `Sources/Cuy.swift` | The cuy: its moods, its art, and its bubble. |
 | `Sources/StudyMode.swift` | Study Mode: the strip over the menu bar, its clock, battery and timer, holding to end it, and the Dock cover. |
 | `Sources/Updater.swift` | Check for Updates: asks GitHub for the latest release, and installs it. |
-| `Sources/SystemNowPlaying.swift` | Podcasts, through macOS's Now Playing service and the helper in `Helper/`. |
+| `Sources/SystemNowPlaying.swift` | Podcasts, Books and other apps, through macOS's Now Playing service and the helper in `Helper/`. |
 | `Sources/AudioTap.swift` | Listens to Music's (or Spotify's) sound so the bars can follow it. |
 | `Sources/BandAnalyser.swift` | Splits that sound into six bands, bass to treble — one per bar. Tested by `Tools/test-bands.sh`. |
 | `Sources/NowPlaying.swift` | Asks Music and Spotify what's playing. |

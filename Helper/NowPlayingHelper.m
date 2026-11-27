@@ -19,6 +19,8 @@ typedef void (*GetPID)(dispatch_queue_t, void (^)(int));
 typedef void (*Register)(dispatch_queue_t);
 typedef Boolean (*SendCommand)(int, CFDictionaryRef);
 typedef void (*SetElapsed)(double);
+typedef void (*GetClient)(dispatch_queue_t, void (^)(id));
+typedef CFStringRef (*ClientString)(id);
 
 static void *framework(void) {
     static void *handle;
@@ -37,6 +39,32 @@ static NSString *key(const char *name) {
 
 static NSString *lastArtworkTag;
 
+/// Which app is playing. Usually the process doing the playing is the app
+/// itself, but a web page in Safari plays from one of WebKit's background
+/// processes, which isn't an app anyone would recognise — so the service's
+/// own note of the app behind it ("parent") comes first when there is one.
+static NSString *appBundle(int pid, NSString *parent, NSString *client) {
+    if (parent.length > 0) return parent;
+    NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+    if (app.bundleIdentifier.length > 0 && app.activationPolicy == NSApplicationActivationPolicyRegular)
+        return app.bundleIdentifier;
+    if (client.length > 0) return client;
+    return app.bundleIdentifier ?: @"";
+}
+
+/// The service's description of the app now playing, or nothing if this
+/// version of macOS doesn't offer it.
+static void withClient(dispatch_queue_t queue, void (^then)(NSString *parent, NSString *client)) {
+    GetClient getClient = (GetClient)find("MRMediaRemoteGetNowPlayingClient");
+    ClientString parentOf = (ClientString)find("MRNowPlayingClientGetParentAppBundleIdentifier");
+    ClientString bundleOf = (ClientString)find("MRNowPlayingClientGetBundleIdentifier");
+    if (!getClient || !parentOf || !bundleOf) { then(nil, nil); return; }
+    getClient(queue, ^(id client) {
+        if (!client) { then(nil, nil); return; }
+        then((__bridge NSString *)parentOf(client), (__bridge NSString *)bundleOf(client));
+    });
+}
+
 /// Asks for everything and prints one line of JSON.
 static void report(void) {
     GetInfo getInfo = (GetInfo)find("MRMediaRemoteGetNowPlayingInfo");
@@ -49,13 +77,13 @@ static void report(void) {
     }
 
     dispatch_queue_t queue = dispatch_get_main_queue();
+    withClient(queue, ^(NSString *parent, NSString *client) {
     getPID(queue, ^(int pid) {
         getIsPlaying(queue, ^(Boolean playing) {
             getInfo(queue, ^(CFDictionaryRef raw) {
                 NSDictionary *info = (__bridge NSDictionary *)raw;
                 NSMutableDictionary *out = [NSMutableDictionary dictionary];
-                NSString *bundle = [NSRunningApplication runningApplicationWithProcessIdentifier:pid].bundleIdentifier;
-                out[@"bundle"] = bundle ?: @"";
+                out[@"bundle"] = appBundle(pid, parent, client);
                 out[@"playing"] = @(playing);
                 out[@"title"] = info[key("kMRMediaRemoteNowPlayingInfoTitle")] ?: @"";
                 out[@"artist"] = info[key("kMRMediaRemoteNowPlayingInfoArtist")] ?: @"";
@@ -87,6 +115,7 @@ static void report(void) {
                 }
             });
         });
+    });
     });
 }
 

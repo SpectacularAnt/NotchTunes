@@ -1,6 +1,6 @@
 #!/bin/bash
-# Tests matching a song between Music and macOS's Now Playing, used to borrow
-# a cover Music won't hand over. Nothing is asked of any app.
+# Tests matching a song between Music and macOS's Now Playing, which song wins,
+# and which apps show. Nothing is asked of any app.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SDK="/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk"

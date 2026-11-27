@@ -16,33 +16,34 @@ final class PlayerControl {
 
     private let queue = DispatchQueue(label: "NotchTunes.control")
 
-    /// Podcasts is reached through macOS's Now Playing service rather than
-    /// AppleScript — see SystemNowPlaying.swift.
-    private var isPodcasts: Bool { activeApp == "Podcasts" }
+    /// True when the song came through macOS's Now Playing service
+    /// (Podcasts, Books, a browser…) rather than AppleScript. Its commands go
+    /// back the same way — see SystemNowPlaying.swift.
+    var viaSystem = false
 
-    private func sendToPodcasts(_ command: String) {
+    private func sendToSystem(_ command: String) {
         SystemNowPlaying.shared.send(command) { [weak self] in self?.onCommandFinished?() }
     }
 
     func togglePlayPause() {
-        if isPodcasts { sendToPodcasts("toggle"); return }
+        if viaSystem { sendToSystem("toggle"); return }
         run("playpause")
     }
 
     func previousTrack() {
-        if isPodcasts { sendToPodcasts("previous"); return }
+        if viaSystem { sendToSystem("previous"); return }
         run("previous track")
     }
 
     func nextTrack() {
-        if isPodcasts { sendToPodcasts("next"); return }
+        if viaSystem { sendToSystem("next"); return }
         run("next track")
     }
 
-    /// `value` is 0...100, matching what the music apps use. For Podcasts,
-    /// whose own volume can't be reached, it's the Mac's volume instead.
+    /// `value` is 0...100, matching what the music apps use. For apps whose
+    /// own volume can't be reached, it's the Mac's volume instead.
     func setVolume(_ value: Double) {
-        if isPodcasts {
+        if viaSystem {
             runRaw("set volume output volume \(clampedInt(value, max: 100))")
             return
         }
@@ -56,14 +57,14 @@ final class PlayerControl {
 
     /// `seconds` from the start of the track.
     func seek(to seconds: Double) {
-        if isPodcasts { sendToPodcasts("seek:\(clampedInt(seconds, max: 86_400))"); return }
+        if viaSystem { sendToSystem("seek:\(clampedInt(seconds, max: 86_400))"); return }
         run("set player position to \(clampedInt(seconds, max: 86_400))")
     }
 
     /// `mode` is "off", "one" or "all". Spotify has no "repeat one", and
     /// only knows on and off.
     func setRepeat(_ mode: String) {
-        if isPodcasts { return }      // Podcasts has no repeat
+        if viaSystem { return }       // nothing to switch through Now Playing
         if activeApp == "Spotify" {
             run("set repeating to \(mode == "off" ? "false" : "true")")
         } else {

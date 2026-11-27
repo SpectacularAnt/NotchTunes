@@ -7,7 +7,7 @@ struct Track {
     let artist: String
     let album: String
     let isPlaying: Bool
-    let source: String          // "Music" or "Spotify" — also the name commands go to
+    let source: String          // "Music", "Spotify", "Podcasts", "Books", "Google Chrome"…
     let position: Double        // seconds played so far
     let duration: Double        // seconds long
     let volume: Double          // 0...100, the music app's own volume
@@ -16,6 +16,22 @@ struct Track {
     /// "off", "one" or "all" — Music's own words for its repeat modes. Spotify
     /// only has on and off, which come through as "all" and "off".
     var repeatMode: String = "off"
+    /// The app it came from — what the moving bars listen to.
+    var bundleID: String = ""
+    /// True when it came through macOS's Now Playing service rather than a
+    /// direct connection (Music and Spotify are direct). Commands then go
+    /// back the same way, and there's no repeat or AirPlay to offer.
+    var viaSystem = false
+
+    /// Apps that skip by time rather than by track, as their own players do:
+    /// how far back and on. nil means the usual previous and next.
+    var skipsByTime: (back: Double, forward: Double)? {
+        switch source {
+        case "Podcasts": return (15, 30)
+        case "Books": return (15, 15)
+        default: return nil
+        }
+    }
 
     /// Lets us notice when the song genuinely changed, rather than when it has
     /// merely ticked along by a second. The app's own id is the reliable answer;
@@ -30,7 +46,7 @@ struct Track {
         Track(title: title, artist: artist, album: album, isPlaying: playing,
               source: source, position: position, duration: duration,
               volume: volume, trackID: trackID, artwork: artwork,
-              repeatMode: repeatMode)
+              repeatMode: repeatMode, bundleID: bundleID, viaSystem: viaSystem)
     }
 
     /// The same for the repeat button.
@@ -176,9 +192,11 @@ final class NowPlayingModel: ObservableObject {
 /// Reads the current song out of Music.app, and Spotify if it is installed, by
 /// sending them the same Apple Events that AppleScript uses.
 ///
-/// macOS blocks the private framework that the system's own Now Playing widget
-/// uses, so asking the apps directly is the approach that actually works. The
-/// trade-off: it covers Music and Spotify, but not audio playing in a browser.
+/// Asking the apps directly is the dependable way, so Music and Spotify are
+/// always read like this. Everything else — Podcasts, Books, and, if Settings
+/// allows, any other app such as a browser playing YouTube — comes through
+/// macOS's own Now Playing service instead (SystemNowPlaying.swift), and
+/// always ranks below Music and Spotify.
 final class NowPlayingReader {
 
     private struct Source {
@@ -348,7 +366,7 @@ final class NowPlayingReader {
     }
 
     private func readOnQueue(full: Bool) -> Track? {
-        var pausedTracks: [Track] = []
+        var direct: [Track] = []
 
         for source in sources {
             // Never message an app that isn't running: the Apple Event would
@@ -365,28 +383,34 @@ final class NowPlayingReader {
                 : readQuick(source)
             known[source.name] = found
             guard let track = found else { continue }
-
-            if track.isPlaying {                 // something playing always wins
-                lastPlayingSource = source.name
+            // Playing in Music or Spotify beats anything else: no need to
+            // look further.
+            if track.isPlaying {
+                lastPlayingSource = track.source
                 return track
             }
-            pausedTracks.append(track)
+            direct.append(track)
         }
 
-        // Podcasts, through macOS's own Now Playing service (see
-        // SystemNowPlaying.swift). Its volume can't be reached, so the volume
-        // bar shows — and sets — the Mac's own.
-        if let episode = SystemNowPlaying.shared.track(volume: systemVolume()) {
-            if episode.isPlaying {
-                lastPlayingSource = episode.source
-                return episode
-            }
-            pausedTracks.append(episode)
-        }
+        // Whatever macOS's own Now Playing has. Those apps' volume can't be
+        // reached, so the volume bar shows — and sets — the Mac's own.
+        let other = SystemNowPlaying.shared.track(volume: systemVolume(),
+                                                  includingAnyApp: Settings.showsOtherAppsNow)
+        let chosen = Self.choose(direct: direct, other: other, lastPlaying: lastPlayingSource)
+        if let chosen, chosen.isPlaying { lastPlayingSource = chosen.source }
+        return chosen
+    }
 
-        // Nothing playing: the paused song from whichever app played last,
-        // falling back to the first one found.
-        return pausedTracks.first { $0.source == lastPlayingSource } ?? pausedTracks.first
+    /// Which song the notch shows. Something playing beats something paused,
+    /// and Music and Spotify (`direct`, in that order) beat anything from
+    /// Now Playing. With everything paused it's whichever played last, so
+    /// pausing a video doesn't flip the notch back to a song from hours ago —
+    /// and with nothing known to have played, Music and Spotify again first.
+    static func choose(direct: [Track], other: Track?, lastPlaying: String?) -> Track? {
+        if let playing = direct.first(where: \.isPlaying) { return playing }
+        if let other, other.isPlaying { return other }
+        let paused = direct + [other].compactMap { $0 }
+        return paused.first { $0.source == lastPlaying } ?? paused.first
     }
 
     /// The Mac's output volume, 0...100. Asked of AppleScript's own built-in
@@ -412,7 +436,8 @@ final class NowPlayingReader {
             volume: Double(lines[6]) ?? 50,
             trackID: lines[7],
             artwork: nil,
-            repeatMode: Self.repeatMode(lines[8]))
+            repeatMode: Self.repeatMode(lines[8]),
+            bundleID: source.bundleID)
         track.artwork = artwork(for: track, from: source)
         return track
     }
@@ -440,7 +465,8 @@ final class NowPlayingReader {
                      // that wasn't ready the instant the song began used to
                      // wait for the next full read, up to 15 seconds away.
                      artwork: previous.artwork ?? artwork(for: previous, from: source),
-                     repeatMode: Self.repeatMode(lines[3]))
+                     repeatMode: Self.repeatMode(lines[3]),
+                     bundleID: previous.bundleID)
     }
 
     /// Music says "off", "one" or "all"; Spotify says "true" or "false".

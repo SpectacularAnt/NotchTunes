@@ -14,6 +14,7 @@ final class Settings: ObservableObject {
         static let barBounce = "barBounce"
         static let barLoudness = "barLoudness"
         static let cuyEnabled = "cuyEnabled"
+        static let showOtherApps = "showOtherApps"
         static let allDesktops = "allDesktops"
         static let studyBlocksDock = "studyBlocksDock"
         static let studyBatteryThreshold = "studyBatteryThreshold"
@@ -94,6 +95,16 @@ final class Settings: ObservableObject {
         didSet { UserDefaults.standard.set(cuyEnabled, forKey: Key.cuyEnabled) }
     }
 
+    /// Whether the notch shows other apps that report to macOS's Now
+    /// Playing — a browser playing YouTube, say — and not just Music,
+    /// Spotify, Podcasts and Books. Off unless you turn it on.
+    @Published var showOtherApps: Bool {
+        didSet { UserDefaults.standard.set(showOtherApps, forKey: Key.showOtherApps) }
+    }
+
+    /// The same, safe to read from the reading queue.
+    static var showsOtherAppsNow: Bool { UserDefaults.standard.bool(forKey: Key.showOtherApps) }
+
     private init() {
         let defaults = UserDefaults.standard
         defaults.register(defaults: [Key.hoverDelay: 0.0,
@@ -105,6 +116,7 @@ final class Settings: ObservableObject {
                                      Key.barBounce: 0.5,
                                      Key.barLoudness: 0.5,
                                      Key.cuyEnabled: false,
+                                     Key.showOtherApps: false,
                                      Key.allDesktops: false,
                                      Key.studyBlocksDock: false,
                                      Key.studyBatteryThreshold: 20.0])
@@ -120,6 +132,7 @@ final class Settings: ObservableObject {
         studyBatteryThreshold = defaults.double(forKey: Key.studyBatteryThreshold)
         barLoudness = defaults.double(forKey: Key.barLoudness)
         cuyEnabled = defaults.bool(forKey: Key.cuyEnabled)
+        showOtherApps = defaults.bool(forKey: Key.showOtherApps)
         // didSet doesn't run during init, so hand the saved values over here.
         AudioLevels.shared.bounce = Float(barBounce)
         AudioLevels.shared.loudness = Float(barLoudness)

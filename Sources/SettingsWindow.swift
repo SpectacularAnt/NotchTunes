@@ -9,7 +9,7 @@ final class SettingsWindowController {
     func show() {
         if window == nil {
             let panel = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 380, height: 900),
+                contentRect: NSRect(x: 0, y: 0, width: 380, height: 950),
                 styleMask: [.titled, .closable],
                 backing: .buffered,
                 defer: false)
@@ -46,6 +46,17 @@ struct SettingsView: View {
                      : "Stays on one desktop. Move to This Desktop brings it across.")
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
+            }
+
+            VStack(alignment: .leading, spacing: 5) {
+                Toggle("Show other apps that are playing", isOn: $settings.showOtherApps)
+                    .font(.system(size: 12, weight: .semibold))
+                Text(settings.showOtherApps
+                     ? "Anything in your Mac's Now Playing, like YouTube in a browser. Music and Spotify still come first."
+                     : "Only Music, Spotify, Podcasts and Books.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             row(title: "Delay before the panel opens",
@@ -163,7 +174,7 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(22)
-        .frame(width: 380, height: 900)
+        .frame(width: 380, height: 950)
     }
 
     /// One line on whether the bars can actually hear anything.

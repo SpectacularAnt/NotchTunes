@@ -133,6 +133,14 @@ func renderPreview(to path: String, mode: String) {
     model.track?.repeatMode = mode == "repeat1" ? "one" : "all"
     if let cover = model.track?.artwork { model.accent = ArtworkTint.color(for: cover) }
     if mode == "airplay" { model.airPlayRoute = "HomePod" }
+    // An audiobook, which comes through macOS's Now Playing: skips by time,
+    // and has no repeat or AirPlay to offer.
+    if mode == "books" {
+        model.track = Track(title: "Chapter 4", artist: "Frank Herbert", album: "Dune",
+                            isPlaying: true, source: "Books", position: 612, duration: Double(ProcessInfo.processInfo.environment["LENGTH"] ?? "") ?? 2410,
+                            volume: 62, trackID: "", artwork: model.track?.artwork,
+                            bundleID: "com.apple.iBooksX", viaSystem: true)
+    }
     if mode == "viz-cover" || mode == "viz-bars" {
         // A cover with some colour in it, if one is given, to show the
         // background picking it up.

@@ -142,9 +142,10 @@ final class AudioFollower: ObservableObject {
 
     /// Called on every poll with what's playing. Starts listening when music
     /// plays, stops a few seconds after it stops.
-    func update(app: String?, isPlaying: Bool, enabled: Bool) {
+    func update(app: String?, bundleID knownBundleID: String = "", isPlaying: Bool, enabled: Bool) {
         let bundleID: String
         switch app {
+        case _ where !knownBundleID.isEmpty: bundleID = knownBundleID
         case "Spotify": bundleID = "com.spotify.client"
         case "Podcasts": bundleID = "com.apple.podcasts"
         default: bundleID = "com.apple.Music"
@@ -418,6 +419,7 @@ private final class ProcessTap {
     /// Every process Core Audio knows about whose bundle ID is the app's own,
     /// or one of its helpers' ("com.spotify.client.helper…").
     private static func processObjects(belongingTo bundleID: String) -> [AudioObjectID] {
+        let owners = [bundleID] + (soundAlsoFrom[bundleID] ?? [])
         var listAddress = address(kAudioHardwarePropertyProcessObjectList)
         let system = AudioObjectID(kAudioObjectSystemObject)
         var size: UInt32 = 0
@@ -432,9 +434,15 @@ private final class ProcessTap {
             var nameSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
             guard AudioObjectGetPropertyData(process, &idAddress, 0, nil, &nameSize, &name) == noErr,
                   let id = name?.takeRetainedValue() as String? else { return false }
-            return id == bundleID || id.hasPrefix(bundleID + ".")
+            return owners.contains { id == $0 || id.hasPrefix($0 + ".") }
         }
     }
+
+    /// Apps whose sound comes out of processes named for something else.
+    /// Safari's web pages play through WebKit's own helpers, so those are
+    /// listened to as well. (Chrome's helpers carry Chrome's name, so the
+    /// usual rule already finds them.)
+    private static let soundAlsoFrom: [String: [String]] = ["com.apple.Safari": ["com.apple.WebKit"]]
 
     private static func processObject(for pid: pid_t) throws -> AudioObjectID {
         var where_ = address(kAudioHardwarePropertyTranslatePIDToProcessObject)

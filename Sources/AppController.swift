@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Owns the window and the two repeating jobs that drive it: one asks the music
@@ -28,6 +29,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     private var window: NotchWindow!
     private var statusItem: NSStatusItem?
     private var pollTimer: Timer?
+    private var otherAppsWatch: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Starts watching the hour and the memory if the cuy is switched on.
@@ -68,10 +70,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
             self?.refresh(full: false)
         }
 
-        // Podcasts comes through macOS's own Now Playing service, whose helper
-        // reports every change as it happens.
+        // Podcasts, Books and (if Settings allows) other apps come through
+        // macOS's own Now Playing service, whose helper reports every change
+        // as it happens.
         SystemNowPlaying.shared.onChange = { [weak self] in self?.refresh(full: false) }
         SystemNowPlaying.shared.start()
+        // Turning other apps on or off shows or drops one straight away. Read
+        // a moment later, once the new value has been saved.
+        otherAppsWatch = Settings.shared.$showOtherApps.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.refresh(full: false) }
+        }
 
         // Music and Spotify both announce to the whole system whenever the
         // song changes or playback starts or stops. Listening for that is how
@@ -198,6 +206,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
 
         // Commands have to go to whichever app is actually playing.
         control.activeApp = track?.source
+        control.viaSystem = track?.viaSystem ?? false
 
         model.apply(track)
 
@@ -206,7 +215,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         StayAwake.set("Visualizer", on: visualizer.isOpen && (track?.isPlaying ?? false))
 
         // Listen to the music while it plays, so the bars can follow it.
-        AudioFollower.shared.update(app: track?.source,
+        AudioFollower.shared.update(app: track?.source, bundleID: track?.bundleID ?? "",
                                     isPlaying: track?.isPlaying ?? false,
                                     enabled: Settings.shared.barsFollowMusic && !isDemoMode)
         window.setPlayback(hasTrack: track != nil,

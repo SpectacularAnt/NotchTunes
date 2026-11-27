@@ -41,7 +41,7 @@ swiftc \
 
 cp Resources/Info.plist "$BUNDLE/Contents/Info.plist"
 
-# The Now Playing helper, for Podcasts: a small library plus the perl script
+# The Now Playing helper, for Podcasts, Books and other apps: a small library plus the perl script
 # that loads it. See Helper/NowPlayingHelper.m for why it's built this way.
 mkdir -p "$BUNDLE/Contents/Resources"
 clang -dynamiclib -fobjc-arc -O2 \

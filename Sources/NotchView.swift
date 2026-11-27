@@ -488,10 +488,14 @@ private struct ControlPanel: View {
         let duration = max(model.track?.duration ?? 1, 1)
         let shown = min(heldPosition ?? model.track?.position ?? 0, duration)
 
+        // Fixed widths, so the bar doesn't twitch as the digits change — set
+        // by the track's length, since an audiobook chapter or a long video
+        // needs room for "-29:58" or "1:02:33" where a song needs "-2:05".
+        let clockWidth: CGFloat = duration >= 3600 ? 54 : (duration >= 600 ? 42 : 34)
+
         return HStack(spacing: 10) {
-            // Fixed widths, so the bar doesn't twitch as the digits change.
             Text(Self.clock(shown))
-                .frame(width: 34, alignment: .leading)
+                .frame(width: clockWidth, alignment: .leading)
 
             FillBar(direction: .right,
                     fraction: shown / duration,
@@ -506,7 +510,7 @@ private struct ControlPanel: View {
                 .frame(height: NotchGeometry.barHitThickness)
 
             Text("-" + Self.clock(duration - shown))
-                .frame(width: 34, alignment: .trailing)
+                .frame(width: clockWidth, alignment: .trailing)
         }
         .font(.system(size: 11, weight: .medium).monospacedDigit())
         .foregroundStyle(.white.opacity(0.5))
@@ -517,17 +521,19 @@ private struct ControlPanel: View {
     /// repeat where it has nothing.
     private var transport: some View {
         let isPlaying = model.track?.isPlaying ?? false
-        let isPodcast = model.track?.source == "Podcasts"
+        let skips = model.track?.skipsByTime
         let position = model.track?.position ?? 0
 
         return HStack(spacing: 0) {
             repeatButton
             Spacer(minLength: 0)
             HStack(spacing: 30) {
-                if isPodcast {
-                    // Podcasts skip by time rather than by episode, as Apple's
-                    // own podcast player does.
-                    button("gobackward.15", name: "previous", size: 19) { control.skip(by: -15, from: position) }
+                if let skips {
+                    // Podcasts and Books skip by time rather than by episode
+                    // or chapter, as Apple's own players do.
+                    button("gobackward.\(Int(skips.back))", name: "previous", size: 19) {
+                        control.skip(by: -skips.back, from: position)
+                    }
                 } else {
                     button("backward.fill", name: "previous", size: 19) { control.previousTrack() }
                 }
@@ -538,8 +544,10 @@ private struct ControlPanel: View {
                     // asked again.
                     model.notePlayPauseClicked()
                 }
-                if isPodcast {
-                    button("goforward.30", name: "next", size: 19) { control.skip(by: 30, from: position) }
+                if let skips {
+                    button("goforward.\(Int(skips.forward))", name: "next", size: 19) {
+                        control.skip(by: skips.forward, from: position)
+                    }
                 } else {
                     button("forward.fill", name: "next", size: 19) { control.nextTrack() }
                 }
@@ -554,8 +562,8 @@ private struct ControlPanel: View {
     private var repeatButton: some View {
         let mode = model.track?.repeatMode ?? "off"
         let isSpotify = model.track?.source == "Spotify"
-        // Podcasts has no repeat to switch.
-        let available = model.track?.source != "Podcasts"
+        // Apps reached through Now Playing have no repeat to switch.
+        let available = !(model.track?.viaSystem ?? false)
 
         return button(mode == "one" ? "repeat.1" : "repeat", name: "repeat", size: 15,
                       tint: mode == "off" ? .white.opacity(0.45) : .white,
@@ -669,6 +677,9 @@ private struct ControlPanel: View {
     private static func clock(_ seconds: Double) -> String {
         guard seconds.isFinite, seconds > 0 else { return "0:00" }
         let total = Int(seconds.rounded())
+        if total >= 3600 {
+            return String(format: "%d:%02d:%02d", total / 3600, total / 60 % 60, total % 60)
+        }
         return String(format: "%d:%02d", total / 60, total % 60)
     }
 }

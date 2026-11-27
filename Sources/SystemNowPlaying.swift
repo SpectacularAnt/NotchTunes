@@ -1,7 +1,9 @@
 import AppKit
 
-/// What macOS's own Now Playing service says is playing — used for Podcasts,
-/// which has no scripting of its own the way Music and Spotify do.
+/// What macOS's own Now Playing service says is playing — used for Podcasts
+/// and Books, which have no scripting of their own the way Music and Spotify
+/// do, and, if Settings allows, for any other app that reports to it: a
+/// browser playing YouTube, a video player, and so on.
 ///
 /// **How, and why it might break.** The service (the private MediaRemote
 /// framework, the same one Control Center's Now Playing uses) has been
@@ -10,17 +12,34 @@ import AppKit
 /// So NotchTunes runs `/usr/bin/perl` with a small helper library
 /// (Helper/NowPlayingHelper.m) that asks the service and prints what it hears
 /// as lines of JSON. This leans on Apple leaving that door open: a macOS
-/// update could close it, and then Podcasts simply stops showing — Music and
-/// Spotify don't go through here at all, so they're unaffected.
+/// update could close it, and then Podcasts, Books and the rest simply stop
+/// showing — Music and Spotify don't go through here at all, so they're
+/// unaffected.
 ///
 /// The helper is told whenever anything changes, so there's no polling: it
 /// sits waiting, and NotchTunes reads its lines as they come.
 final class SystemNowPlaying {
     static let shared = SystemNowPlaying()
 
-    /// The apps this is used for. Music and Spotify have a proper connection
-    /// already, which is kept.
-    static let bundleIDs: [String: String] = ["com.apple.podcasts": "Podcasts"]
+    /// Apps always shown from here, by the name they go by on the notch.
+    static let namedApps: [String: String] = ["com.apple.podcasts": "Podcasts",
+                                              "com.apple.iBooksX": "Books"]
+
+    /// Apps never shown from here: they have a direct connection of their
+    /// own, which is better (and ranks first). Their reports here are still
+    /// used to borrow a cover — see artwork(forTitle:bundleID:).
+    static let connectedDirectly: Set<String> = ["com.apple.Music", "com.spotify.client"]
+
+    /// The name an app goes by on the notch, or nil if it isn't shown from
+    /// here. `anyApp` is the Settings switch for apps beyond Podcasts and
+    /// Books; `localizedName` looks up an app's own name ("Google Chrome").
+    static func name(for bundleID: String, anyApp: Bool,
+                     localizedName: (String) -> String?) -> String? {
+        guard !bundleID.isEmpty, !connectedDirectly.contains(bundleID) else { return nil }
+        if let named = namedApps[bundleID] { return named }
+        guard anyApp else { return nil }
+        return localizedName(bundleID) ?? bundleID
+    }
 
     /// Called on the main thread when something changes.
     var onChange: (() -> Void)?
@@ -57,11 +76,10 @@ final class SystemNowPlaying {
 
     // MARK: Listening
 
-    /// Starts the helper, if Podcasts is on this Mac at all.
+    /// Starts the helper. Books comes with every Mac, so there's always
+    /// something it might be needed for.
     func start() {
-        guard process == nil, let helper,
-              Self.bundleIDs.keys.contains(where: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil })
-        else { return }
+        guard process == nil, let helper else { return }
 
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
@@ -141,15 +159,18 @@ final class SystemNowPlaying {
 
     // MARK: Reading
 
-    /// The episode playing in Podcasts, as a Track — or nil if it isn't
-    /// Podcasts that's playing, or Podcasts isn't open. `volume` is filled in
-    /// by the caller, since Podcasts' own volume can't be reached.
-    func track(volume: @autoclosure () -> Double) -> Track? {
+    /// What's playing, as a Track — or nil if it's an app not shown from
+    /// here, or that app has quit. `volume` is filled in by the caller, since
+    /// these apps' own volume can't be reached. `includingAnyApp` is the
+    /// Settings switch; without it only Podcasts and Books are shown.
+    func track(volume: @autoclosure () -> Double, includingAnyApp: Bool) -> Track? {
         lock.lock()
         defer { lock.unlock() }
-        guard let report, let name = Self.bundleIDs[report.bundleID],
-              !report.title.isEmpty,
-              !NSRunningApplication.runningApplications(withBundleIdentifier: report.bundleID).isEmpty
+        guard let report, !report.title.isEmpty else { return nil }
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: report.bundleID)
+        guard let app = running.first,
+              let name = Self.name(for: report.bundleID, anyApp: includingAnyApp,
+                                   localizedName: { _ in app.localizedName })
         else { return nil }
 
         // The service gives the position as it was at a moment, and how fast
@@ -170,7 +191,9 @@ final class SystemNowPlaying {
                      volume: volume(),
                      trackID: report.id.isEmpty ? "\(report.title)|\(report.album)" : report.id,
                      artwork: artwork,
-                     repeatMode: "off")
+                     repeatMode: "off",
+                     bundleID: report.bundleID,
+                     viaSystem: true)
     }
 
     /// The cover macOS's Now Playing has for whatever is playing, if that's
