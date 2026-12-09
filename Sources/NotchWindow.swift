@@ -260,6 +260,7 @@ final class NotchWindow: NSPanel {
     func updateBarHover(cursor: NSPoint) {
         guard shown == .expanded else {
             if model.hoveredBar != nil { model.hoveredBar = nil }
+            if model.hoveredTile != nil { model.hoveredTile = nil }
             return
         }
 
@@ -271,6 +272,15 @@ final class NotchWindow: NSPanel {
             logLine("bar hover: \(hit ?? "none")")
             model.hoveredBar = hit
         }
+
+        // The clipboard tile under the cursor shows its ×. Only within the
+        // clipboard's own visible area: a tile scrolled out of view still
+        // has a frame, just not one anyone can see.
+        let shelfArea = model.buttonFrames["shelf"] ?? .zero
+        let tile = shelfArea.contains(local)
+            ? model.tileFrames.first { $0.value.contains(local) }?.key
+            : nil
+        if tile != model.hoveredTile { model.hoveredTile = tile }
     }
 
     /// Feeds one cursor sample to the hold-to-quit detector, and acts on what it

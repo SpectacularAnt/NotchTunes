@@ -108,6 +108,23 @@ final class NowPlayingModel: ObservableObject {
         Shelf.removeSavedImages()
     }
 
+    /// Takes one thing out of the clipboard — and its saved picture, if it
+    /// was one. The last one going closes the section, as Clear does.
+    func removeFromShelf(_ id: UUID) {
+        guard let index = shelf.firstIndex(where: { $0.id == id }) else { return }
+        if case .image(let url) = shelf[index].kind { try? FileManager.default.removeItem(at: url) }
+        shelf.remove(at: index)
+        if hoveredTile == id { hoveredTile = nil }
+    }
+
+    /// Which clipboard tile the cursor is over, so it can show its ×. Worked
+    /// out from the cursor the same way as `hoveredBar`, below.
+    @Published var hoveredTile: UUID?
+
+    /// Where each clipboard tile is, in the window's coordinates, reported
+    /// by the tiles. Not @Published, for the same reason as `barFrames`.
+    var tileFrames: [UUID: CGRect] = [:]
+
     /// Which bar the cursor is over, by name, or nil.
     ///
     /// SwiftUI's `.onHover` is no use here: it relies on a tracking area that

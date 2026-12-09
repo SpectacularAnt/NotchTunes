@@ -518,7 +518,10 @@ A shelf in the notch for things you want to keep within reach.
    panel under the player, with a tile for each thing.
 3. **Drag a tile back out** to wherever you want it: Finder, an email, a
    message, a document. It stays in the clipboard too.
-4. **Clear** empties it. The section disappears and the notch goes back to
+4. **Take one out** with the small **×** that appears on a tile's corner
+   while your cursor is over it. Taking out the last one closes the
+   section, just as Clear does.
+5. **Clear** empties it. The section disappears and the notch goes back to
    exactly how it looks without it.
 
 Details:

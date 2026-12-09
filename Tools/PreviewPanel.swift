@@ -28,18 +28,19 @@ import SwiftUI
 @MainActor
 func write<V: View>(_ view: V, to path: String) {
     let renderer = ImageRenderer(content: view)
-    renderer.scale = 2
+    // SCALE=4 for a sharper picture, for a poster or a slide.
+    let scale = Double(ProcessInfo.processInfo.environment["SCALE"] ?? "") ?? 2
+    renderer.scale = scale
 
-    guard let image = renderer.nsImage,
-          let tiff = image.tiffRepresentation,
-          let rep = NSBitmapImageRep(data: tiff),
-          let png = rep.representation(using: .png, properties: [:]) else {
+    guard let cgImage = renderer.cgImage,
+          let png = NSBitmapImageRep(cgImage: cgImage).representation(using: .png, properties: [:]) else {
         print("could not render"); exit(1)
     }
+    let image = NSSize(width: Double(cgImage.width) / scale, height: Double(cgImage.height) / scale)
 
     do {
         try png.write(to: URL(fileURLWithPath: path))
-        print("wrote \(path)  (\(Int(image.size.width)) x \(Int(image.size.height)) points)")
+        print("wrote \(path)  (\(Int(image.width)) x \(Int(image.height)) points)")
     } catch {
         print("could not write: \(error)"); exit(1)
     }
@@ -120,8 +121,10 @@ func renderPreview(to path: String, mode: String) {
     }
 
     let model = NowPlayingModel()
-    model.track = Track(title: "Rhinestone Eyes",
-                        artist: "Gorillaz",
+    // TITLE, ARTIST and COVER=path swap in a different song.
+    let env = ProcessInfo.processInfo.environment
+    model.track = Track(title: env["TITLE"] ?? "Rhinestone Eyes",
+                        artist: env["ARTIST"] ?? "Gorillaz",
                         album: "Plastic Beach",
                         isPlaying: true,
                         source: "Music",   // so the AirPlay button draws as it would for Music
@@ -129,7 +132,7 @@ func renderPreview(to path: String, mode: String) {
                         duration: 199,
                         volume: 62,
                         trackID: "",
-                        artwork: NSImage(contentsOfFile: "Resources/AppIcon-preview.png"))
+                        artwork: NSImage(contentsOfFile: env["COVER"] ?? "Resources/AppIcon-preview.png"))
     model.track?.repeatMode = mode == "repeat1" ? "one" : "all"
     if let cover = model.track?.artwork { model.accent = ArtworkTint.color(for: cover) }
     if mode == "airplay" { model.airPlayRoute = "HomePod" }
@@ -165,6 +168,8 @@ func renderPreview(to path: String, mode: String) {
             .text("Shopping list\nmilk"),
         ]
         if mode == "shelf-only" || mode == "shelf-bar" { model.track = nil }
+        // The × that appears over a tile under the cursor, on the first one.
+        if mode == "shelf-remove" { model.hoveredTile = model.shelf.first?.id }
     }
     if mode == "drop" { model.isDropTarget = true }
 

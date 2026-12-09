@@ -217,6 +217,15 @@ private struct ButtonFramesKey: PreferenceKey {
     }
 }
 
+/// The same for the clipboard's tiles, so the one under the cursor can show
+/// its ×.
+private struct TileFramesKey: PreferenceKey {
+    static let defaultValue: [UUID: CGRect] = [:]
+    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
 /// A thin bar you drag that fills from one end, with a knob that appears as the
 /// cursor comes near — the way Control Center's sound and brightness bars behave.
 ///
@@ -398,6 +407,9 @@ private struct ControlPanel: View {
         }
         .onPreferenceChange(ButtonFramesKey.self) { frames in
             model.buttonFrames = frames
+        }
+        .onPreferenceChange(TileFramesKey.self) { frames in
+            model.tileFrames = frames
         }
     }
 
@@ -751,15 +763,23 @@ extension ShelfSection {
     var tiles: some View {
         HStack(spacing: 10) {
             ForEach(model.shelf) { item in
-                ShelfTile(item: item)
+                ShelfTile(item: item,
+                          showsRemove: model.hoveredTile == item.id) {
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
+                        model.removeFromShelf(item.id)
+                    }
+                }
             }
         }
     }
 }
 
-/// One kept thing: its icon or picture, and its name.
+/// One kept thing: its icon or picture, and its name — and, while the cursor
+/// is over it, a small × in the corner that takes just this one out.
 private struct ShelfTile: View {
     let item: ShelfItem
+    let showsRemove: Bool
+    let onRemove: () -> Void
 
     var body: some View {
         VStack(spacing: 4) {
@@ -777,6 +797,16 @@ private struct ShelfTile: View {
                 }
             }
             .frame(width: 38, height: 38)
+            // The ×, on the icon's top-left corner like a notification's.
+            // Kept inside the tile, since the row's scroll view would clip
+            // anything sticking out above it.
+            .overlay(alignment: .topLeading) {
+                removeButton
+                    .offset(x: -7, y: 0)
+                    .opacity(showsRemove ? 1 : 0)
+                    .allowsHitTesting(showsRemove)
+                    .animation(.easeOut(duration: 0.15), value: showsRemove)
+            }
 
             Text(item.name)
                 .font(.system(size: 9))
@@ -789,6 +819,25 @@ private struct ShelfTile: View {
         .contentShape(Rectangle())
         .help(item.name)
         .modifier(DraggableOut(enabled: !isRenderingPreview, item: item))
+        .background(
+            GeometryReader { g in
+                Color.clear.preference(key: TileFramesKey.self,
+                                       value: [item.id: g.frame(in: .global)])
+            }
+        )
+    }
+
+    private var removeButton: some View {
+        Button(action: onRemove) {
+            Image(systemName: "xmark")
+                .font(.system(size: 7, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 16, height: 16)
+                .background(Circle().fill(Color(white: 0.32)))
+                .overlay(Circle().strokeBorder(Color.black.opacity(0.6), lineWidth: 1))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
